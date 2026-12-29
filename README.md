@@ -35,6 +35,18 @@ against waves that escalate every 25 seconds. Headshots deal 2.2x damage.
 - **BREACHER-12** — semi-auto breacher, 13 dmg x pellets, tight spread
 - **MK-II SIDEARM** — semi-auto pistol, 38 dmg, deep reserve
 
+## Loot
+
+Enemies drop four kinds of pickups:
+
+- **Medkit** — restores 40 health
+- **Ammo** — refills reserves for all three weapons
+- **Plate armor** — +50 armor (cap 100); absorbs damage before health
+- **Ballistic shield** — 30 seconds of one-sided protection. Press G to raise:
+  blocks enemy fire in a frontal arc, slows movement, and you cannot shoot
+  while raised. Left click bashes for 40 damage with knockback and stun.
+  Raise, advance, bash, drop, blast. Built for the BREACHER-12.
+
 ## Rendering
 
 The game runs a full realistic rendering pipeline on a night-harbor scene:

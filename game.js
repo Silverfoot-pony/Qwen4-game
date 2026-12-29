@@ -28,7 +28,7 @@ const WEAPONS = [
     spread: 0.014, adsSpread: 0.0045, adsFov: 46, pellets: 1,
     kickP: 0.014, kickY: 0.005, kickGun: 0.055, sndF: 1500, sndV: 0.85, tracer: 0xffcf7d, tLen: 70 },
   { name: 'BREACHER-12',   auto: false, dmg: 13, mag: 7,  reserve: 48,  rpm: 130, reload: 2.6,
-    spread: 0.055, adsSpread: 0.042, adsFov: 52, pellets: 8,
+    spread: 0.030, adsSpread: 0.020, adsFov: 52, pellets: 8,
     kickP: 0.05,  kickY: 0.02,  kickGun: 0.13,  sndF: 850,  sndV: 1.0,  tracer: 0xffb066, tLen: 26 },
   { name: 'MK-II SIDEARM', auto: false, dmg: 38, mag: 12, reserve: 999, rpm: 420, reload: 1.4,
     spread: 0.02,  adsSpread: 0.007, adsFov: 55, pellets: 1,
@@ -1183,6 +1183,8 @@ const player = {
   ads: false, adsT: 0,
   recoilP: 0, recoilY: 0, bloom: 0,
   bobT: 0, moving: false, sprinting: false,
+  armor: 0,
+  shieldTtl: 0, shieldRaised: false, bashCd: 0,
   dead: false,
 };
 
@@ -1190,6 +1192,28 @@ function eyeHeight() { return player.crouch ? EYE_CROUCH : EYE; }
 
 function playerDamage(dmg, fromPos) {
   if (player.dead || state.mode !== 'play') return;
+  if (player.shieldRaised && player.shieldTtl > 0 && fromPos) {
+    const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
+    const to = new THREE.Vector3(fromPos.x - player.pos.x, 0, fromPos.z - player.pos.z);
+    if (to.lengthSq() > 0.0001) {
+      to.normalize();
+      if (to.dot(fwd) > 0.62) {
+        const bp = new THREE.Vector3(player.pos.x + fwd.x * 0.8, player.pos.y + 1.4, player.pos.z + fwd.z * 0.8);
+        sparks.spawn(bp, new THREE.Vector3(rand(-1, 1), rand(1, 3), rand(-1, 1)), new THREE.Color(0x9fc4e8), rand(0.1, 0.25));
+        AudioSys.burst(2400, 2, 0.05, 0.2, 'bandpass');
+        addShake(0.06);
+        showHitmarker('hit');
+        return;
+      }
+    }
+  }
+  if (player.armor > 0) {
+    const absorbed = Math.min(player.armor, dmg);
+    player.armor -= absorbed;
+    dmg -= absorbed;
+    addShake(0.08);
+    if (dmg <= 0) { player.regenDelay = 3.5; return; }
+  }
   player.health -= dmg;
   player.regenDelay = 3.5;
   dmgFlash = Math.min(1, dmgFlash + dmg / 45);
@@ -1200,6 +1224,72 @@ function playerDamage(dmg, fromPos) {
     player.health = 0;
     playerDie();
   }
+}
+
+/* ---------------- shield ---------------- */
+let shieldMesh = null;
+function ensureShieldMesh() {
+  if (shieldMesh) return shieldMesh;
+  const plateMat = new THREE.MeshStandardMaterial({
+    color: 0x46525e, roughness: 0.45, metalness: 0.75, side: THREE.DoubleSide,
+  });
+  const arc = Math.PI * 0.58;
+  const plate = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.42, 0.42, 0.72, 14, 1, true, Math.PI - arc / 2, arc),
+    plateMat);
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8),
+    new THREE.MeshStandardMaterial({ color: 0x2a323c, roughness: 0.5, metalness: 0.7 }));
+  boss.position.set(0, 0, -0.40);
+  shieldMesh = new THREE.Group();
+  shieldMesh.add(plate, boss);
+  shieldMesh.position.set(-0.34, -0.16, -0.52);
+  shieldMesh.rotation.y = 0.28;
+  shieldMesh.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+  camera.add(shieldMesh);
+  shieldMesh.visible = false;
+  return shieldMesh;
+}
+
+function updateShieldVisual() {
+  if (shieldMesh) shieldMesh.visible = player.shieldRaised;
+  viewmodels[player.weapon].visible = !player.shieldRaised;
+}
+
+function toggleShield() {
+  if (player.shieldTtl <= 0 || player.dead) return;
+  player.shieldRaised = !player.shieldRaised;
+  if (player.shieldRaised) { player.ads = false; player.reloading = 0; }
+  ensureShieldMesh();
+  updateShieldVisual();
+  AudioSys.click();
+}
+
+function shieldBash() {
+  if (player.bashCd > 0) return;
+  player.bashCd = 1.2;
+  gunKick += 0.2;
+  addShake(0.14);
+  AudioSys.burst(650, 2, 0.09, 0.4, 'lowpass');
+  const fwd = new THREE.Vector3();
+  camera.getWorldDirection(fwd);
+  const origin = new THREE.Vector3(player.pos.x, player.pos.y + 1.1, player.pos.z);
+  let hitAny = false;
+  for (const e of enemies) {
+    if (e.state === 'dying') continue;
+    const to = e.group.position.clone();
+    to.y += 1;
+    to.sub(origin);
+    const d = to.length();
+    if (d > 2.6) continue;
+    to.normalize();
+    if (to.dot(fwd) < 0.4) continue;
+    damageEnemy(e, 40, false, e.group.position.clone().add(new THREE.Vector3(0, 1, 0)), to);
+    e.group.position.addScaledVector(to, 1.25);
+    e.stunT = 0.7;
+    e.shotCd = Math.max(e.shotCd, 0.9);
+    hitAny = true;
+  }
+  if (hitAny) showHitmarker('hit');
 }
 
 /* ---------------- weapons / viewmodel ---------------- */
@@ -1301,7 +1391,7 @@ function setWeapon(i, silent) {
   player.switchT = 0.45;
   player.reloading = 0;
   player.ads = false;
-  for (let k = 0; k < 3; k++) viewmodels[k].visible = k === i;
+  for (let k = 0; k < 3; k++) viewmodels[k].visible = (k === i && !player.shieldRaised);
   if (!silent) AudioSys.swap();
   updateWeaponListUI();
 }
@@ -1333,6 +1423,7 @@ function rebuildShootTargets() {
 }
 
 function fireWeapon() {
+  if (player.shieldRaised) { shieldBash(); return; }
   const w = currentWeapon();
   if (player.reloading > 0 || player.switchT > 0 || player.fireCd > 0) return;
   if (player.ammo[player.weapon] <= 0) {
@@ -1357,11 +1448,21 @@ function fireWeapon() {
   const muzzleWorld = new THREE.Vector3();
   viewmodels[player.weapon].userData.muzzle.getWorldPosition(muzzleWorld);
 
+  /* radial spread: pellets scatter on a disc perpendicular to the aim */
+  const rightV = new THREE.Vector3().crossVectors(baseDir, new THREE.Vector3(0, 1, 0)).normalize();
+  const upV = new THREE.Vector3().crossVectors(rightV, baseDir).normalize();
   for (let p = 0; p < w.pellets; p++) {
     const dir = baseDir.clone();
-    dir.x += rand(-spread, spread);
-    dir.y += rand(-spread, spread);
-    dir.z += rand(-spread, spread);
+    if (w.pellets > 1) {
+      const ang = Math.random() * Math.PI * 2;
+      const rad = spread * Math.sqrt(Math.random());
+      dir.addScaledVector(rightV, Math.cos(ang) * rad);
+      dir.addScaledVector(upV, Math.sin(ang) * rad);
+    } else {
+      dir.x += rand(-spread, spread);
+      dir.y += rand(-spread, spread);
+      dir.z += rand(-spread, spread);
+    }
     dir.normalize();
 
     shootRay.set(camPos, dir);
@@ -1492,6 +1593,7 @@ function spawnEnemy() {
     strafeT: rand(1, 2.5),
     shotCd: rand(0.4, 1.2),
     burstLeft: 0,
+    stunT: 0,
     walkT: rand(0, 6),
     flashT: 0,
     dying: false, dieT: 0, fallDir: Math.random() < 0.5 ? 1 : -1,
@@ -1572,6 +1674,11 @@ function updateEnemy(e, dt) {
     e.group.rotation.x = (-Math.PI / 2) * t * e.fallDir;
     if (e.dieT > 2.4) e.group.position.y = -(e.dieT - 2.4) * 0.7;
     if (e.dieT > 3.4) removeEnemy(e);
+    return;
+  }
+
+  if (e.stunT > 0) {
+    e.stunT -= dt;
     return;
   }
 
@@ -1686,32 +1793,53 @@ function updateEnemy(e, dt) {
 const pickups = [];
 function maybeDropPickup(pos) {
   const r = Math.random();
-  if (r > 0.34) return;
-  const isMed = r < 0.18;
-  const mat = new THREE.MeshStandardMaterial({
-    color: isMed ? 0x2e7d4f : 0x8a6d2f,
-    emissive: isMed ? 0x1d5c38 : 0x5c4718, emissiveIntensity: 0.7,
-    roughness: 0.5, metalness: 0.3,
-  });
-  const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.42), mat);
-  m.position.set(pos.x, 0.5, pos.z);
-  m.castShadow = true;
-  if (isMed) {
-    const crossMat = new THREE.MeshStandardMaterial({ color: 0xe8f0e8, emissive: 0x9fb8a0, emissiveIntensity: 0.5, roughness: 0.6 });
-    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.08), crossMat);
-    c1.position.set(0, 0.16, 0);
-    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.26), crossMat);
-    c2.position.set(0, 0.16, 0);
-    m.add(c1, c2);
-  } else {
-    const lidMat = new THREE.MeshStandardMaterial({ color: 0x6a5526, roughness: 0.6, metalness: 0.4 });
-    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.44), lidMat);
-    lid.position.set(0, 0.15, 0);
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.1), lidMat);
-    m.add(lid, band);
+  if (r > 0.40) return;
+  const kind = r < 0.14 ? 'med' : r < 0.23 ? 'armor' : r < 0.32 ? 'shield' : 'ammo';
+  let m;
+  if (kind === 'med' || kind === 'ammo') {
+    const isMed = kind === 'med';
+    const mat = new THREE.MeshStandardMaterial({
+      color: isMed ? 0x2e7d4f : 0x8a6d2f,
+      emissive: isMed ? 0x1d5c38 : 0x5c4718, emissiveIntensity: 0.7,
+      roughness: 0.5, metalness: 0.3,
+    });
+    m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.42), mat);
+    if (isMed) {
+      const crossMat = new THREE.MeshStandardMaterial({ color: 0xe8f0e8, emissive: 0x9fb8a0, emissiveIntensity: 0.5, roughness: 0.6 });
+      const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.08), crossMat);
+      c1.position.set(0, 0.16, 0);
+      const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.26), crossMat);
+      c2.position.set(0, 0.16, 0);
+      m.add(c1, c2);
+    } else {
+      const lidMat = new THREE.MeshStandardMaterial({ color: 0x6a5526, roughness: 0.6, metalness: 0.4 });
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.44), lidMat);
+      lid.position.set(0, 0.15, 0);
+      const band = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.1), lidMat);
+      m.add(lid, band);
+    }
+  } else if (kind === 'armor') {
+    m = new THREE.Group();
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x3a5f7a, emissive: 0x16324a, emissiveIntensity: 0.8, roughness: 0.45, metalness: 0.5 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.44, 0.08), plateMat);
+    const core = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.3, 0.1),
+      new THREE.MeshStandardMaterial({ color: 0x7ab8e8, emissive: 0x3a6a8a, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.6 }));
+    m.add(plate, core);
+  } else { /* shield pickup */
+    m = new THREE.Group();
+    const arc = Math.PI * 0.6;
+    const plate = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.26, 0.26, 0.4, 12, 1, true, Math.PI - arc / 2, arc),
+      new THREE.MeshStandardMaterial({ color: 0x46525e, emissive: 0x1a2530, emissiveIntensity: 0.7, roughness: 0.45, metalness: 0.7, side: THREE.DoubleSide }));
+    const boss = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8),
+      new THREE.MeshStandardMaterial({ color: 0x9fc4e8, emissive: 0x4a7a9a, emissiveIntensity: 0.9, roughness: 0.4, metalness: 0.6 }));
+    boss.position.set(0, 0, -0.25);
+    m.add(plate, boss);
   }
+  m.position.set(pos.x, 0.5, pos.z);
+  m.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   scene.add(m);
-  pickups.push({ mesh: m, kind: isMed ? 'med' : 'ammo', ttl: 22 });
+  pickups.push({ mesh: m, kind, ttl: 22 });
 }
 
 function updatePickups(dt) {
@@ -1725,6 +1853,12 @@ function updatePickups(dt) {
       if (p.kind === 'med') {
         player.health = clamp(player.health + 40, 0, 100);
         spawnDamageNumber(player.pos.clone().add(new THREE.Vector3(0, 2, 0)), '+40', '#6fdc8c');
+      } else if (p.kind === 'armor') {
+        player.armor = Math.min(100, player.armor + 50);
+        spawnDamageNumber(player.pos.clone().add(new THREE.Vector3(0, 2, 0)), '+50 ARMOR', '#7ab8e8');
+      } else if (p.kind === 'shield') {
+        player.shieldTtl = Math.min(player.shieldTtl + 30, 60);
+        spawnDamageNumber(player.pos.clone().add(new THREE.Vector3(0, 2, 0)), 'SHIELD 30s', '#9fc4e8');
       } else {
         for (let k = 0; k < 3; k++) {
           player.reserve[k] = Math.min(player.reserve[k] + WEAPONS[k].mag, 999);
@@ -1856,6 +1990,9 @@ function resetGame() {
   player.vel.set(0, 0, 0);
   player.yaw = 0; player.pitch = 0;
   player.health = 100; player.regenDelay = 0;
+  player.armor = 0;
+  player.shieldTtl = 0; player.shieldRaised = false; player.bashCd = 0;
+  if (shieldMesh) shieldMesh.visible = false;
   player.dead = false; player.crouch = false;
   player.weapon = 0; player.lastWeapon = 1;
   player.ammo = WEAPONS.map((w) => w.mag);
@@ -1885,6 +2022,7 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'Digit3') setWeapon(2);
   if (e.code === 'KeyQ') setWeapon(player.lastWeapon);
   if (e.code === 'KeyC') player.crouch = !player.crouch;
+  if (e.code === 'KeyG') toggleShield();
 });
 document.addEventListener('keyup', (e) => { keys[e.code] = false; });
 
@@ -2056,6 +2194,16 @@ function updateHUD() {
   const hf = $('healthfill');
   hf.style.width = player.health + '%';
   hf.style.background = player.health > 55 ? 'var(--accent)' : player.health > 25 ? '#ffb03c' : 'var(--danger)';
+
+  $('armorbar').style.display = player.armor > 0 ? 'block' : 'none';
+  $('armorfill').style.width = player.armor + '%';
+  const si = $('shieldind');
+  if (player.shieldTtl > 0) {
+    si.style.display = 'block';
+    si.textContent = (player.shieldRaised ? 'SHIELD RAISED [LMB BASH]' : 'SHIELD [G]') + '  ' + Math.ceil(player.shieldTtl) + 's';
+  } else {
+    si.style.display = 'none';
+  }
 
   $('score').textContent = state.score;
   $('kills').textContent = state.kills;
@@ -2251,7 +2399,7 @@ function updatePlayer(dt) {
 
   player.sprinting = !!keys['ShiftLeft'] && fwd > 0 && !player.ads && player.grounded;
 
-  let speed = player.crouch ? SPEED_CROUCH : (player.adsT > 0.5 ? SPEED_ADS : (player.sprinting ? SPEED_SPRINT : SPEED_WALK));
+  let speed = player.crouch ? SPEED_CROUCH : (player.adsT > 0.5 ? SPEED_ADS : (player.sprinting && !player.shieldRaised ? SPEED_SPRINT : SPEED_WALK));
 
   const sinY = Math.sin(player.yaw), cosY = Math.cos(player.yaw);
   const wx = (-sinY * fwd + cosY * side);
@@ -2314,6 +2462,16 @@ function updatePlayer(dt) {
   player.recoilY = lerp(player.recoilY, 0, Math.min(1, dt * 7));
   player.bloom = Math.max(0, player.bloom - dt * 0.06);
   gunKick = lerp(gunKick, 0, Math.min(1, dt * 10));
+
+  /* shield timers */
+  if (player.bashCd > 0) player.bashCd -= dt;
+  if (player.shieldTtl > 0) {
+    player.shieldTtl -= dt;
+    if (player.shieldTtl <= 0) {
+      player.shieldTtl = 0;
+      if (player.shieldRaised) { player.shieldRaised = false; updateShieldVisual(); }
+    }
+  }
 
   /* health regen */
   player.regenDelay -= dt;
