@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLACKTIDE — arcade FPS</title>
+<style>
+  :root{
+    --accent:#ff9a3c;
+    --accent-dim:#c96f22;
+    --hud:#dfe6ee;
+    --danger:#ff4646;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#05070b;
+    font-family:"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:var(--hud);
+    -webkit-user-select:none;user-select:none}
+  canvas{display:block}
+  .hidden{display:none !important}
+
+  /* ---------- overlays / menus ---------- */
+  .screen{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;z-index:40;background:radial-gradient(ellipse at 50% 40%,rgba(10,14,22,.82),rgba(4,6,10,.94));
+    backdrop-filter:blur(2px)}
+  .title{font-size:72px;font-weight:800;letter-spacing:14px;color:var(--hud);
+    text-shadow:0 0 24px rgba(255,154,60,.35);margin-bottom:6px}
+  .title span{color:var(--accent)}
+  .subtitle{font-size:14px;letter-spacing:5px;color:#8fa0b3;margin-bottom:34px;text-transform:uppercase}
+  .btn{pointer-events:auto;cursor:pointer;font-size:20px;font-weight:700;letter-spacing:4px;
+    color:#12151c;background:var(--accent);border:none;padding:14px 52px;border-radius:3px;
+    box-shadow:0 0 26px rgba(255,154,60,.35);transition:transform .08s, box-shadow .12s}
+  .btn:hover{transform:scale(1.04);box-shadow:0 0 40px rgba(255,154,60,.55)}
+  .btn.ghost{background:transparent;color:var(--hud);border:1px solid #4a5568;box-shadow:none;margin-top:14px}
+  .btn.ghost:hover{border-color:var(--accent);color:var(--accent)}
+  .controls{margin:30px 0 36px;display:grid;grid-template-columns:auto auto;gap:6px 26px;
+    font-size:13px;color:#9fb0c2}
+  .controls b{color:var(--hud);font-weight:600;text-align:right}
+  .best{margin-top:26px;font-size:13px;color:#77879a;letter-spacing:2px}
+  .dead-title{font-size:64px;font-weight:800;letter-spacing:12px;color:var(--danger);
+    text-shadow:0 0 30px rgba(255,70,70,.4);margin-bottom:10px}
+  .stats{display:grid;grid-template-columns:auto auto;gap:8px 30px;font-size:16px;margin:22px 0 34px}
+  .stats .k{color:#8fa0b3;text-align:right}
+  .stats .v{color:var(--accent);font-weight:700;text-align:left}
+  .pause-title{font-size:44px;font-weight:800;letter-spacing:10px;margin-bottom:26px}
+
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:20}
+  #vignette{position:absolute;inset:0;opacity:0;
+    background:radial-gradient(ellipse at center,rgba(255,0,0,0) 45%,rgba(190,20,20,.55) 100%)}
+  #grain{position:absolute;inset:0;opacity:.5;
+    background:radial-gradient(ellipse at center,rgba(0,0,0,0) 60%,rgba(0,0,0,.35) 100%)}
+  #crosshair{position:absolute;left:50%;top:50%;width:0;height:0}
+  #crosshair i{position:absolute;background:#e8eef5;box-shadow:0 0 3px rgba(0,0,0,.8)}
+  #ch-t,#ch-b{width:2px;height:9px;left:-1px}
+  #ch-l,#ch-r{height:2px;width:9px;top:-1px}
+  #ch-dot{position:absolute;width:2px;height:2px;left:-1px;top:-1px;background:var(--accent);border-radius:50%}
+  #hitmarker{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0}
+  #hitmarker i{position:absolute;width:10px;height:2px;background:#fff;left:-5px;top:-1px;
+    box-shadow:0 0 4px rgba(0,0,0,.7)}
+  #hitmarker i:nth-child(1){transform:rotate(45deg) translateX(9px)}
+  #hitmarker i:nth-child(2){transform:rotate(135deg) translateX(9px)}
+  #hitmarker i:nth-child(3){transform:rotate(225deg) translateX(9px)}
+  #hitmarker i:nth-child(4){transform:rotate(315deg) translateX(9px)}
+  #hitmarker.kill i{background:var(--accent)}
+  #hitmarker.head i{background:#ffd23c}
+
+  #healthbox{position:absolute;left:26px;bottom:24px;width:260px}
+  #healthbar{height:7px;background:rgba(255,255,255,.14);border-radius:2px;overflow:hidden}
+  #healthfill{height:100%;width:100%;background:var(--accent);transition:width .12s, background .3s}
+  #healthlabel{font-size:11px;letter-spacing:3px;color:#9fb0c2;margin-bottom:5px}
+
+  #ammobox{position:absolute;right:30px;bottom:22px;text-align:right}
+  #ammo{font-size:44px;font-weight:800;line-height:1;color:var(--hud)}
+  #ammo.low{color:var(--danger)}
+  #ammo small{font-size:18px;color:#8fa0b3;font-weight:600}
+  #wname{font-size:12px;letter-spacing:3px;color:var(--accent);margin-top:4px}
+  #weaponlist{margin-top:8px;font-size:10px;letter-spacing:2px;color:#66788c;line-height:1.7}
+  #weaponlist .cur{color:var(--hud)}
+  #reloadhint{position:absolute;right:30px;bottom:120px;font-size:12px;letter-spacing:3px;color:var(--danger);opacity:0}
+
+  #scorebox{position:absolute;right:30px;top:22px;text-align:right;font-size:13px;letter-spacing:2px;color:#9fb0c2;line-height:1.8}
+  #scorebox b{color:var(--hud);font-size:16px;margin-left:8px}
+  #scorebox .big b{color:var(--accent);font-size:20px}
+
+  #killfeed{position:absolute;right:30px;top:110px;text-align:right;font-size:12px;line-height:1.9}
+  #killfeed div{color:#c6d2de;text-shadow:0 1px 2px #000;opacity:.95}
+  #killfeed div b{color:var(--accent);font-weight:600}
+  #killfeed div .hs{color:#ffd23c}
+
+  #waveBanner{position:absolute;left:50%;top:16%;transform:translateX(-50%);text-align:center;
+    opacity:0;transition:opacity .4s}
+  #waveBanner.show{opacity:1}
+  #waveBanner .w{font-size:42px;font-weight:800;letter-spacing:10px;color:var(--hud);text-shadow:0 0 22px rgba(255,154,60,.4)}
+  #waveBanner .s{font-size:12px;letter-spacing:5px;color:var(--accent);margin-top:4px}
+
+  #minimap{position:absolute;left:22px;top:22px;border:1px solid rgba(255,255,255,.18);
+    border-radius:4px;background:rgba(8,12,18,.55)}
+
+  #dmgind{position:absolute;left:50%;top:50%;width:0;height:0}
+  #dmgind i{position:absolute;left:-9px;top:-96px;width:18px;height:10px;
+    border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:10px solid rgba(255,70,70,.85)}
+
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none}
+</style>
+</head>
+<body>
+  <div id="hud" class="hidden">
+    <div id="grain"></div>
+    <div id="vignette"></div>
+    <div id="crosshair">
+      <i id="ch-t"></i><i id="ch-b"></i><i id="ch-l"></i><i id="ch-r"></i><div id="ch-dot"></div>
+    </div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="dmgind"></div>
+    <div id="minimap"><canvas id="mmc" width="150" height="150"></canvas></div>
+    <div id="healthbox">
+      <div id="healthlabel">INTEGRITY</div>
+      <div id="healthbar"><div id="healthfill"></div></div>
+    </div>
+    <div id="ammobox">
+      <div id="ammo">30 <small>/ 180</small></div>
+      <div id="wname">VX-9 CARBINE</div>
+      <div id="weaponlist"></div>
+    </div>
+    <div id="reloadhint">PRESS R TO RELOAD</div>
+    <div id="scorebox">
+      <div class="big">SCORE <b id="score">0</b></div>
+      <div>KILLS <b id="kills">0</b></div>
+      <div>WAVE <b id="wave">1</b></div>
+    </div>
+    <div id="killfeed"></div>
+    <div id="waveBanner"><div class="w" id="wavetext">WAVE 1</div><div class="s" id="wavesub">HOSTILES INBOUND</div></div>
+    <div id="flash"></div>
+  </div>
+
+  <div id="menu" class="screen">
+    <div class="title">BLACK<span>TIDE</span></div>
+    <div class="subtitle">original arcade military fps &mdash; hold the harbor district</div>
+    <div class="controls">
+      <b>MOVE</b><span>W A S D</span>
+      <b>SPRINT / JUMP / CROUCH</b><span>SHIFT / SPACE / C</span>
+      <b>SHOOT / AIM</b><span>LEFT CLICK / RIGHT CLICK</span>
+      <b>RELOAD</b><span>R</span>
+      <b>WEAPONS</b><span>1 2 3 / Q / WHEEL</span>
+      <b>PAUSE</b><span>ESC</span>
+    </div>
+    <button class="btn" id="deploy">DEPLOY</button>
+    <div class="best" id="bestline"></div>
+  </div>
+
+  <div id="pause" class="screen hidden">
+    <div class="pause-title">HOLDING POSITION</div>
+    <button class="btn" id="resume">RESUME</button>
+    <button class="btn ghost" id="quit">ABANDON OP</button>
+  </div>
+
+  <div id="dead" class="screen hidden">
+    <div class="dead-title">K.I.A.</div>
+    <div class="subtitle">the tide took you</div>
+    <div class="stats">
+      <div class="k">FINAL SCORE</div><div class="v" id="dscore">0</div>
+      <div class="k">KILLS</div><div class="v" id="dkills">0</div>
+      <div class="k">HEADSHOTS</div><div class="v" id="dhs">0</div>
+      <div class="k">WAVE REACHED</div><div class="v" id="dwave">1</div>
+      <div class="k">ACCURACY</div><div class="v" id="dacc">0%</div>
+      <div class="k">TIME SURVIVED</div><div class="v" id="dtime">0:00</div>
+    </div>
+    <button class="btn" id="redeploy">REDEPLOY</button>
+  </div>
+
+  <script src="three.min.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
