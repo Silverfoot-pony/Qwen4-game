@@ -67,6 +67,9 @@
   #healthbox{position:absolute;left:26px;bottom:24px;width:260px}
   #healthbar{height:7px;background:rgba(255,255,255,.14);border-radius:2px;overflow:hidden}
   #healthfill{height:100%;width:100%;background:var(--accent);transition:width .12s, background .3s}
+  #armorbar{height:5px;background:rgba(255,255,255,.14);border-radius:2px;overflow:hidden;margin-bottom:3px;display:none}
+  #armorfill{height:100%;width:0%;background:#5a9fd4;transition:width .12s}
+  #shieldind{margin-top:5px;font-size:10px;letter-spacing:1.5px;color:#9fc4e8;display:none;text-shadow:0 0 6px rgba(90,160,220,.5)}
   #healthlabel{font-size:11px;letter-spacing:3px;color:#9fb0c2;margin-bottom:5px}
 
   #ammobox{position:absolute;right:30px;bottom:22px;text-align:right}
@@ -115,7 +118,9 @@
     <div id="minimap"><canvas id="mmc" width="150" height="150"></canvas></div>
     <div id="healthbox">
       <div id="healthlabel">INTEGRITY</div>
+      <div id="armorbar"><div id="armorfill"></div></div>
       <div id="healthbar"><div id="healthfill"></div></div>
+      <div id="shieldind"></div>
     </div>
     <div id="ammobox">
       <div id="ammo">30 <small>/ 180</small></div>
@@ -142,6 +147,7 @@
       <b>SHOOT / AIM</b><span>LEFT CLICK / RIGHT CLICK</span>
       <b>RELOAD</b><span>R</span>
       <b>WEAPONS</b><span>1 2 3 / Q / WHEEL</span>
+      <b>SHIELD</b><span>G / LMB BASH</span>
       <b>PAUSE</b><span>ESC</span>
     </div>
     <button class="btn" id="deploy">DEPLOY</button>
