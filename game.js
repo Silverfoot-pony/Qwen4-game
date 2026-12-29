@@ -709,6 +709,7 @@ function addSolid(w, h, d, x, y, z, mat, opts) {
     { x: -48, z: -4, w: 8, d: 12, h: 5 },
     { x: 14, z: 12, w: 7, d: 7, h: 4 },
   ];
+  const paraMat = new THREE.MeshStandardMaterial({ color: 0x383c42, roughness: 0.95, metalness: 0.05 });
   for (const b of BUILDINGS) {
     const tex = facadeTextures(pick([0x5a5f6a, 0x6a5f52, 0x4f5a52, 0x635a66]));
     tex.map.repeat.set(Math.max(1, Math.round(b.w / 5)), Math.max(1, Math.round(b.h / 4)));
@@ -723,6 +724,11 @@ function addSolid(w, h, d, x, y, z, mat, opts) {
     });
     const m = addSolid(b.w, b.h, b.d, b.x, 0, b.z, mat);
     buildingData.push({ x: b.x, z: b.z, w: b.w, d: b.d, mesh: m });
+    const py = b.h, ph = 0.55, pt = 0.22;
+    addSolid(b.w + 0.24, ph, pt, b.x, py, b.z - b.d / 2 + pt / 2, paraMat, { solid: false });
+    addSolid(b.w + 0.24, ph, pt, b.x, py, b.z + b.d / 2 - pt / 2, paraMat, { solid: false });
+    addSolid(pt, ph, b.d + 0.24, b.x - b.w / 2 + pt / 2, py, b.z, paraMat, { solid: false });
+    addSolid(pt, ph, b.d + 0.24, b.x + b.w / 2 - pt / 2, py, b.z, paraMat, { solid: false });
   }
 
   /* cover: crates, sandbags, walls, barricades */
@@ -736,7 +742,12 @@ function addSolid(w, h, d, x, y, z, mat, opts) {
     [-20, 14], [24, 18], [25, 17.2], [-6, 22], [8, -26], [9, -25.2],
     [-38, -12], [40, -20], [36, 34], [-30, 38], [4, 34], [-44, 20], [44, -34],
   ];
-  for (const [x, z] of CRATES) addSolid(1.1, 1.0, 1.1, x, 0, z, crateMat);
+  const crateTrimMat = new THREE.MeshStandardMaterial({ color: 0x3a3226, roughness: 0.9, metalness: 0.15 });
+  for (const [x, z] of CRATES) {
+    addSolid(1.1, 1.0, 1.1, x, 0, z, crateMat);
+    addSolid(1.16, 0.07, 1.16, x, 0.88, z, crateTrimMat, { solid: false });
+    addSolid(1.16, 0.07, 1.16, x, 0.06, z, crateTrimMat, { solid: false });
+  }
   /* stacked crate (jump practice) */
   addSolid(1.1, 1.0, 1.1, -12, 1.0, -8, crateMat);
 
@@ -744,38 +755,99 @@ function addSolid(w, h, d, x, y, z, mat, opts) {
     [0, -18, 3.4, 0], [0, 18, 3.4, 0], [-18, 2, 0, 3.4], [18, -4, 0, 3.4],
     [-26, -20, 3, 0], [26, 22, 3, 0], [10, 40, 0, 3], [-40, 32, 3, 0],
   ];
-  for (const [x, z, w, d] of SANDBAGS) addSolid(w || 1, 0.8, d || 1, x, 0, z, sandMat);
+  const bagGeo = new THREE.CapsuleGeometry(0.13, 0.32, 4, 10);
+  const bagGeoS = new THREE.CapsuleGeometry(0.11, 0.26, 4, 10);
+  for (const [x, z, w, d] of SANDBAGS) {
+    const W = w || 1, D = d || 1;
+    addSolid(W, 0.8, D, x, 0, z, sandMat);
+    const alongX = W >= D;
+    const len = Math.max(W, D);
+    const n = Math.max(2, Math.round(len / 0.55));
+    for (let i = 0; i < n; i++) {
+      const t = -len / 2 + (i + 0.5) * len / n + (i % 2 ? 0.08 : -0.08);
+      const bag = new THREE.Mesh(bagGeo, sandMat);
+      if (alongX) { bag.rotation.z = Math.PI / 2; bag.position.set(x + t, 0.82, z + (i % 2 ? 0.05 : -0.05)); }
+      else { bag.rotation.x = Math.PI / 2; bag.position.set(x + (i % 2 ? 0.05 : -0.05), 0.82, z + t); }
+      bag.castShadow = true;
+      scene.add(bag);
+    }
+    for (const side of [-1, 1]) for (const fy of [0.3, 0.58]) {
+      const off = (alongX ? D : W) / 2 - 0.02;
+      for (let i = 0; i < n; i++) {
+        const t = -len / 2 + (i + 0.5) * len / n;
+        const bag = new THREE.Mesh(bagGeoS, sandMat);
+        if (alongX) { bag.rotation.z = Math.PI / 2; bag.position.set(x + t, fy, z + side * off); }
+        else { bag.rotation.x = Math.PI / 2; bag.position.set(x + side * off, fy, z + t); }
+        bag.castShadow = true;
+        scene.add(bag);
+      }
+    }
+  }
 
   const WALLS = [
     [-8, -30, 8, 0.6], [22, -8, 0.6, 7], [-24, 8, 0.6, 6], [38, 14, 6, 0.6],
     [-38, -34, 0.6, 6], [12, 30, 7, 0.6], [-16, 34, 0.6, 5], [46, -38, 5, 0.6],
   ];
-  for (const [x, z, w, d] of WALLS) addSolid(w, 2.4, d, x, 0, z, concMat);
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x4a4e54, roughness: 0.9, metalness: 0.05 });
+  for (const [x, z, w, d] of WALLS) {
+    addSolid(w, 2.4, d, x, 0, z, concMat);
+    addSolid(w + 0.16, 0.14, d + 0.16, x, 2.4, z, capMat, { solid: false });
+  }
 
   /* elevated platform with stairs (overlooks the plaza) */
   const platMat = new THREE.MeshStandardMaterial({ color: 0x4a4e55, roughness: 0.9, metalness: 0.05 });
   addSolid(9, 2.2, 9, -2, 0, 2, platMat);
   for (let i = 0; i < 4; i++) addSolid(3, 0.55, 1.1, -2, i * 0.55, 7.2 + i * 1.1, platMat);
   addSolid(9, 0.5, 0.4, -2, 2.2, -2.3, rustMat);   /* railing-ish lip */
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x5a4a3a, roughness: 0.85, metalness: 0.3 });
+  for (let i = 0; i <= 4; i++) {
+    const t = -4.4 + i * 2.2;
+    addSolid(0.09, 0.95, 0.09, -2 + t, 2.2, -2.4, railMat, { solid: false });
+    addSolid(0.09, 0.95, 0.09, -6.4, 2.2, -2.4 + i * 2.2, railMat, { solid: false });
+    addSolid(0.09, 0.95, 0.09, 2.4, 2.2, -2.4 + i * 2.2, railMat, { solid: false });
+  }
+  addSolid(9.2, 0.08, 0.12, -2, 3.1, -2.4, railMat, { solid: false });
+  addSolid(0.12, 0.08, 9.2, -6.4, 3.1, 2, railMat, { solid: false });
+  addSolid(0.12, 0.08, 9.2, 2.4, 3.1, 2, railMat, { solid: false });
 
   /* wrecked truck for flavor + cover */
   const truckMat = new THREE.MeshStandardMaterial({ color: 0x3f4a3d, roughness: 0.8, metalness: 0.2 });
   addSolid(2.4, 1.6, 5.4, 34, 0, -12, truckMat);
   addSolid(2.2, 1.1, 1.8, 34, 0, -8.2, truckMat);
+  const wheelMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.95, metalness: 0 });
+  const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.32, 14);
+  for (const [wx, wz] of [[32.7, -13.8], [35.3, -13.8], [32.7, -8.6], [35.3, -8.6]]) {
+    const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+    wheel.rotation.z = Math.PI / 2;
+    wheel.position.set(wx, 0.42, wz);
+    wheel.castShadow = true;
+    scene.add(wheel);
+  }
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0x1a2530, roughness: 0.15, metalness: 0.6 });
+  const windshield = box(1.9, 0.6, 0.08, glassMat, 34, 0.78, -7.32);
+  windshield.rotation.x = -0.12;
+  scene.add(windshield);
+  addSolid(2.5, 0.12, 5.5, 34, 1.6, -12, truckMat, { solid: false });
 
   /* street lamps: light + volumetric shaft + glow */
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x22252a, roughness: 0.6, metalness: 0.6 });
   const lampGlowTex = makeGlowTexture(64, [[0, 'rgba(255,214,150,0.9)'], [0.4, 'rgba(255,176,102,0.35)'], [1, 'rgba(255,150,60,0)']]);
   for (const [x, z] of [[-14, -14], [14, 14], [-14, 26], [26, -26]]) {
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6), poleMat);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 5.4, 12), poleMat);
     pole.position.set(x, 2.7, z); pole.castShadow = true;
     scene.add(pole);
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.35, 12), poleMat);
+    lampBase.position.set(x, 0.17, z); lampBase.castShadow = true;
+    scene.add(lampBase);
+    const lampCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.08, 12), poleMat);
+    lampCollar.position.set(x, 4.95, z);
+    scene.add(lampCollar);
     const lamp = new THREE.PointLight(0xffb066, 1.6, 26, 1.6);
     lamp.position.set(x, 5.2, z);
     lamp.userData.base = 1.6;
     scene.add(lamp);
     lampLights.push(lamp);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 8),
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10),
       new THREE.MeshBasicMaterial({ color: 0xffd9a0 }));
     bulb.position.set(x, 5.2, z);
     scene.add(bulb);
@@ -801,6 +873,12 @@ function addSolid(w, h, d, x, y, z, mat, opts) {
   basinFloor.position.set(-20, 0.015, 20);
   basinFloor.receiveShadow = true;
   scene.add(basinFloor);
+  const basinRim = new THREE.Mesh(new THREE.TorusGeometry(5.5, 0.24, 10, 48), concMat);
+  basinRim.rotation.x = Math.PI / 2;
+  basinRim.position.set(-20, 0.08, 20);
+  basinRim.castShadow = true;
+  basinRim.receiveShadow = true;
+  scene.add(basinRim);
   const waterGeo = new THREE.CircleGeometry(5.2, 40);
   waterGeo.rotateX(-Math.PI / 2);
   const waterMat = new THREE.ShaderMaterial({
@@ -1135,23 +1213,64 @@ function box(w, h, d, mat, x, y, z) {
   return m;
 }
 
+function cyl(r1, r2, h, mat, x, y, z, segs) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, segs || 12), mat);
+  m.position.set(x, y, z);
+  return m;
+}
+
 function buildViewmodel(kind) {
   const g = new THREE.Group();
-  if (kind === 0) { /* rifle */
-    g.add(box(0.06, 0.09, 0.62, gunMetal, 0, 0, -0.18));
-    g.add(box(0.05, 0.05, 0.3, gunAccent, 0, 0.015, -0.55));
-    g.add(box(0.05, 0.12, 0.2, gunWood, 0, -0.09, 0.12));
-    g.add(box(0.04, 0.14, 0.06, gunMetal, 0, -0.1, -0.05));
-    g.add(box(0.03, 0.05, 0.1, gunAccent, 0, 0.075, -0.2));
-  } else if (kind === 1) { /* shotgun */
-    g.add(box(0.07, 0.08, 0.75, gunMetal, 0, 0, -0.24));
-    g.add(box(0.06, 0.06, 0.34, gunWood, 0, -0.05, -0.42));
-    g.add(box(0.05, 0.11, 0.22, gunWood, 0, -0.08, 0.14));
-    g.add(box(0.04, 0.04, 0.2, gunAccent, 0, 0.05, -0.5));
-  } else { /* pistol */
-    g.add(box(0.05, 0.08, 0.3, gunMetal, 0, 0, -0.1));
-    g.add(box(0.05, 0.13, 0.07, gunAccent, 0, -0.09, 0.02));
-    g.add(box(0.03, 0.04, 0.05, gunMetal, 0, 0.06, -0.2));
+  const zCyl = (m) => { m.rotation.x = Math.PI / 2; return m; };
+  if (kind === 0) { /* carbine: receivers, barrel, handguard, curved mag, stock */
+    g.add(box(0.05, 0.062, 0.36, gunMetal, 0, 0.005, -0.14));
+    g.add(box(0.046, 0.075, 0.22, gunMetal, 0, -0.012, -0.02));
+    g.add(zCyl(cyl(0.014, 0.014, 0.34, gunAccent, 0, 0.012, -0.48, 12)));
+    g.add(zCyl(cyl(0.021, 0.021, 0.055, gunMetal, 0, 0.012, -0.66, 12)));
+    g.add(box(0.048, 0.052, 0.24, gunMetal, 0, 0.002, -0.40));
+    g.add(box(0.022, 0.014, 0.24, gunAccent, 0, 0.035, -0.40));
+    g.add(box(0.01, 0.034, 0.01, gunAccent, 0, 0.05, -0.52));
+    g.add(box(0.034, 0.028, 0.03, gunAccent, 0, 0.05, -0.05));
+    const mag1 = box(0.042, 0.1, 0.075, gunAccent, 0, -0.095, -0.10);
+    mag1.rotation.x = 0.18;
+    const mag2 = box(0.042, 0.09, 0.07, gunAccent, 0, -0.175, -0.14);
+    mag2.rotation.x = 0.45;
+    g.add(mag1, mag2);
+    const grip = box(0.036, 0.1, 0.052, gunMetal, 0, -0.085, 0.045);
+    grip.rotation.x = 0.4;
+    g.add(grip);
+    g.add(zCyl(cyl(0.021, 0.021, 0.16, gunMetal, 0, 0.005, 0.14, 10)));
+    g.add(box(0.042, 0.095, 0.15, gunWood, 0, -0.01, 0.23));
+    g.add(box(0.008, 0.03, 0.09, gunAccent, 0.028, 0.01, -0.12));
+  } else if (kind === 1) { /* shotgun: barrel, tube mag, pump, wood furniture */
+    g.add(box(0.05, 0.075, 0.28, gunMetal, 0, 0, -0.10));
+    g.add(zCyl(cyl(0.019, 0.019, 0.5, gunMetal, 0, 0.018, -0.46, 12)));
+    g.add(zCyl(cyl(0.015, 0.015, 0.42, gunAccent, 0, -0.028, -0.42, 10)));
+    g.add(zCyl(cyl(0.034, 0.034, 0.13, gunWood, 0, -0.028, -0.34, 12)));
+    g.add(zCyl(cyl(0.037, 0.037, 0.02, gunAccent, 0, -0.028, -0.29, 12)));
+    const bead = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), gunAccent);
+    bead.position.set(0, 0.048, -0.68);
+    g.add(bead);
+    const stock = box(0.046, 0.105, 0.24, gunWood, 0, -0.02, 0.12);
+    stock.rotation.x = -0.06;
+    g.add(stock);
+    const grip = box(0.04, 0.09, 0.05, gunWood, 0, -0.075, 0.03);
+    grip.rotation.x = 0.45;
+    g.add(grip);
+  } else { /* pistol: slide, serrations, frame, trigger guard */
+    g.add(box(0.042, 0.056, 0.26, gunMetal, 0, 0.022, -0.07));
+    g.add(box(0.046, 0.04, 0.012, gunAccent, 0, 0.022, 0.02));
+    g.add(box(0.046, 0.04, 0.012, gunAccent, 0, 0.022, 0.045));
+    g.add(zCyl(cyl(0.012, 0.012, 0.035, gunAccent, 0, 0.022, -0.215, 10)));
+    g.add(box(0.04, 0.042, 0.2, gunAccent, 0, -0.018, -0.05));
+    const grip = box(0.04, 0.12, 0.062, gunAccent, 0, -0.085, 0.035);
+    grip.rotation.x = 0.32;
+    g.add(grip);
+    const guard = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 6, 14), gunMetal);
+    guard.rotation.y = Math.PI / 2;
+    guard.position.set(0, -0.055, -0.055);
+    g.add(guard);
+    g.add(box(0.008, 0.03, 0.01, gunMetal, 0, -0.045, -0.05));
   }
   const muzzle = new THREE.Object3D();
   muzzle.position.set(0, 0.02, kind === 1 ? -0.8 : kind === 0 ? -0.72 : -0.28);
@@ -1289,27 +1408,60 @@ const enemies = [];
 function buildSoldier(tint) {
   const g = new THREE.Group();
   const cloth = new THREE.MeshStandardMaterial({ color: tint, roughness: 0.95, metalness: 0 });
-  const clothHead = cloth.clone();
   const dark = new THREE.MeshStandardMaterial({ color: 0x24262b, roughness: 0.85, metalness: 0.1 });
+  const gear = new THREE.MeshStandardMaterial({ color: 0x2a2d26, roughness: 0.9, metalness: 0.05 });
   const skin = applySSS(new THREE.MeshStandardMaterial({ color: 0xc9a184, roughness: 0.55, metalness: 0 }), 0xd4553a, 0.5, 2.5);
 
-  const torso = box(0.52, 0.72, 0.32, cloth, 0, 1.12, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 10, 10), skin);
+  /* torso: broad chest capsule with plate carrier and pack */
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.26, 0.3, 6, 14), cloth);
+  torso.scale.set(1.12, 1, 0.72);
+  torso.position.set(0, 1.12, 0);
+  const vest = box(0.4, 0.44, 0.1, gear, 0, 1.16, 0.13);
+  const pack = box(0.34, 0.4, 0.14, gear, 0, 1.14, -0.17);
+
+  /* neck, head, helmet with brim */
+  const neck = cyl(0.07, 0.08, 0.12, skin, 0, 1.52, 0, 10);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), skin);
   head.position.set(0, 1.66, 0);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2), dark);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), dark);
   helmet.position.set(0, 1.7, 0);
+  const brim = cyl(0.205, 0.215, 0.03, dark, 0, 1.7, 0, 16);
 
-  const legL = box(0.16, 0.76, 0.18, dark, -0.14, 0.38, 0);
-  const legR = box(0.16, 0.76, 0.18, dark, 0.14, 0.38, 0);
-  const armL = box(0.13, 0.5, 0.15, cloth, -0.34, 1.2, 0.1);
-  const armR = box(0.13, 0.5, 0.15, cloth, 0.34, 1.2, 0.1);
-  armL.rotation.x = -0.9; armR.rotation.x = -0.9;
-  const rifle = box(0.07, 0.09, 0.66, gunMetal, 0.12, 1.28, 0.3);
+  /* limbs: capsules; boots and hands ride the joints */
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.56, 4, 10), dark);
+  legL.position.set(-0.14, 0.38, 0);
+  const legR = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.56, 4, 10), dark);
+  legR.position.set(0.14, 0.38, 0);
+  const bootL = box(0.11, 0.09, 0.21, dark, 0, -0.33, 0.05);
+  const bootR = box(0.11, 0.09, 0.21, dark, 0, -0.33, 0.05);
+  legL.add(bootL); legR.add(bootR);
+  const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 10), cloth);
+  armL.position.set(-0.34, 1.2, 0.1);
+  armL.rotation.x = -0.9;
+  const armR = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.42, 4, 10), cloth);
+  armR.position.set(0.34, 1.2, 0.1);
+  armR.rotation.x = -0.9;
+  const handL = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), skin);
+  handL.position.set(0, -0.27, 0);
+  armL.add(handL);
+  const handR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), skin);
+  handR.position.set(0, -0.27, 0);
+  armR.add(handR);
 
-  g.add(torso, head, helmet, legL, legR, armL, armR, rifle);
+  /* carried rifle: receiver + barrel */
+  const rifleBody = box(0.06, 0.08, 0.4, gunMetal, 0, 0, 0.05);
+  const rifleBarrel = cyl(0.015, 0.015, 0.3, gunAccent, 0, 0.012, -0.25, 10);
+  rifleBarrel.rotation.x = Math.PI / 2;
+  const rifle = new THREE.Group();
+  rifle.add(rifleBody, rifleBarrel);
+  rifle.position.set(0.12, 1.28, 0.3);
+
+  g.add(torso, vest, pack, neck, head, helmet, brim, legL, legR, armL, armR, rifle);
   g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
 
-  return { group: g, torso, head, helmet, legL, legR, meshes: [torso, head, helmet, legL, legR, armL, armR, rifle] };
+  const meshes = [torso, vest, pack, neck, head, helmet, brim, legL, legR,
+    armL, armR, bootL, bootR, handL, handR, rifleBody, rifleBarrel];
+  return { group: g, torso, head, helmet, brim, legL, legR, meshes };
 }
 
 function spawnEnemy() {
@@ -1346,7 +1498,7 @@ function spawnEnemy() {
   };
   for (const m of e.meshes) {
     m.userData.enemy = e;
-    m.userData.head = (m === e.headMesh || m === parts.helmet);
+    m.userData.head = (m === e.headMesh || m === parts.helmet || m === parts.brim);
   }
   e.torso.material = e.torso.material.clone();
   enemies.push(e);
@@ -1544,6 +1696,20 @@ function maybeDropPickup(pos) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.3, 0.42), mat);
   m.position.set(pos.x, 0.5, pos.z);
   m.castShadow = true;
+  if (isMed) {
+    const crossMat = new THREE.MeshStandardMaterial({ color: 0xe8f0e8, emissive: 0x9fb8a0, emissiveIntensity: 0.5, roughness: 0.6 });
+    const c1 = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.08), crossMat);
+    c1.position.set(0, 0.16, 0);
+    const c2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.06, 0.26), crossMat);
+    c2.position.set(0, 0.16, 0);
+    m.add(c1, c2);
+  } else {
+    const lidMat = new THREE.MeshStandardMaterial({ color: 0x6a5526, roughness: 0.6, metalness: 0.4 });
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.44), lidMat);
+    lid.position.set(0, 0.15, 0);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.06, 0.1), lidMat);
+    m.add(lid, band);
+  }
   scene.add(m);
   pickups.push({ mesh: m, kind: isMed ? 'med' : 'ammo', ttl: 22 });
 }
